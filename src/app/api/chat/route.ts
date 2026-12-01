@@ -4,6 +4,7 @@ import { openStream, ProviderError, resolveProvider, type ChatMessage } from "@/
 import { ANALYZE_SYSTEM, BRIDGE_SYSTEM, COMMENTARY_SYSTEM, PARTHA_SARATHI_SYSTEM, TRANSLATE_SYSTEM, buildUserTurn } from "@/lib/graphrag/prompts";
 import { getServerRag } from "@/lib/server/data";
 import { retrieve } from "@/lib/graphrag/engine";
+import { askIntent, intentNote } from "@/lib/graphrag/intent";
 import { isLocalRequest, serverKeysAllowed } from "@/lib/server/guard";
 import { embedQueryServer } from "@/lib/server/embedder";
 
@@ -62,7 +63,8 @@ export async function POST(req: Request) {
     try {
       const ctx = await getServerRag();
       const vector = ctx.index?.hasVectors ? await embedQueryServer(question) : null;
-      context = (await retrieve(ctx, question, { vector })).context;
+      // Same per-question note the browser appends to its own retrieval.
+      context = `${(await retrieve(ctx, question, { vector })).context}\n\n# How to answer\n${intentNote(askIntent(question))}`;
       retrieval = "server";
     } catch {
       retrieval = "none";

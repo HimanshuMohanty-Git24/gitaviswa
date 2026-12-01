@@ -20,7 +20,7 @@ function inline(text: string, key: string): ReactNode[] {
     if (idx > last) out.push(text.slice(last, idx));
     const tok = m[0];
     const k = `${key}-${i++}`;
-    if (tok.startsWith("[")) out.push(<CitationChip key={k} raw={tok} />);
+    if (tok.startsWith("[") || tok.startsWith("【")) out.push(<CitationChip key={k} raw={`[${tok.slice(1, -1)}]`} />);
     else if (tok.startsWith("BG")) out.push(<CitationChip key={k} raw={`[${tok}]`} />);
     else if (tok.startsWith("**")) out.push(<strong key={k}>{inline(tok.slice(2, -2), k)}</strong>);
     else if (tok.startsWith("`")) out.push(<code key={k} className="rounded bg-sunken px-1 text-[0.9em]">{tok.slice(1, -1)}</code>);

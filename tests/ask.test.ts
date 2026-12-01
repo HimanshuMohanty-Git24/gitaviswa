@@ -14,9 +14,24 @@ test("the audited beginner question is a study question, not a disclosure", () =
 test("a stated feeling makes it personal; a literary question about grief does not", () => {
   assert.equal(askIntent("I feel worried about tomorrow."), "personal");
   assert.equal(askIntent("I'm so anxious about my exam results and can't sleep."), "personal");
-  assert.equal(askIntent("I lost my father last month. How do I carry this grief?"), "personal");
   assert.equal(askIntent("What does the Gita say about grief?"), "study");
   assert.equal(askIntent("Why does Arjuna grieve in chapter 1?"), "study");
+});
+
+test("the person's own loss is grief; death as a topic is not", () => {
+  for (const q of [
+    "I lost my father last month. How do I carry this grief?",
+    "How do I deal with my father's death?",
+    "My mother passed away last month and I feel lost.",
+    "my dad died yesterday",
+    "Since the death of my wife nothing feels real",
+    "papa guzar gaye, kya karun?",
+  ])
+    assert.equal(askIntent(q), "grief", q);
+  assert.equal(askIntent("What does the Gita say about death?"), "study");
+  assert.equal(askIntent("Why should one not grieve, according to BG 2.11?"), "study");
+  assert.equal(askIntent("I lost my keys and feel stupid"), "personal");
+  assert.match(intentNote("grief"), /Never quote a line telling the listener not to grieve/);
 });
 
 test("short or referential questions are follow-ups", () => {

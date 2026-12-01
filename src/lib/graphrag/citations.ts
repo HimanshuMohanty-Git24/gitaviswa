@@ -8,11 +8,12 @@ export interface Citation {
   ids: string[];
 }
 
-/** Matches [BG 2.47], [BG 2.55-72], [Concept: Nishkama Karma], [Emotion: Vishada], [Dilemma: …], [Character: …], [Chapter 2] */
-export const CITATION_RE = /\[(BG\s*\d{1,2}\.\d{1,2}(?:\s*[-–]\s*\d{1,2})?|(?:Concept|Emotion|State|Dilemma|Character|Chapter)\s*:?\s*[^\]\n]{1,64})\]/g;
+/** Matches [BG 2.47], [BG 2.55-72], [Concept: Nishkama Karma], [Emotion: Vishada], [Dilemma: …], [Character: …], [Chapter 2];
+ *  also the 【BG 2.47】 lenticular brackets some models (gpt-oss) write instead. */
+export const CITATION_RE = /[[【](BG\s*\d{1,2}\.\d{1,2}(?:\s*[-–]\s*\d{1,2})?|(?:Concept|Emotion|State|Dilemma|Character|Chapter)\s*:?\s*[^\]】\n]{1,64})[\]】]/g;
 
 export function resolveCitation(raw: string, nodes: GraphNode[], verseExists: (id: string) => boolean): Citation {
-  const inner = raw.replace(/^\[|\]$/g, "").trim();
+  const inner = raw.replace(/^[[【]|[\]】]$/g, "").trim();
   const bg = inner.match(/^BG\s*(\d{1,2})\.(\d{1,2})(?:\s*[-–]\s*(\d{1,2}))?$/i);
   if (bg) {
     const c = Number(bg[1]);
