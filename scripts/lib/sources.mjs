@@ -25,7 +25,7 @@ export const SOURCES = {
 
 export const VEDIC_SCRIPTURES_SLOK = (c, v) => [
   `https://raw.githubusercontent.com/vedicscriptures/bhagavad-gita/main/slok/bhagavadgita_chapter_${c}_slok_${v}.json`,
-  `https://vedicscriptures.github.io/slok/${c}/${v}/`,
+  `https://vedicscriptures.github.io/bhagavad-gita/${c}/${v}/`,
 ];
 
 // Per-verse Sanskrit recitation (Swami Mukundananda's holy-bhagavad-gita.org, same 701-verse numbering).
