@@ -1,12 +1,16 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { Check, ChevronDown, Database, Download, ExternalLink, Eye, EyeOff, LoaderCircle, Monitor, Moon, PlugZap, Radio, Search, Sparkles, Sun, Trash2, WifiOff, X } from "lucide-react";
+import { Check, ChevronDown, Database, Download, ExternalLink, Eye, EyeOff, Info, LoaderCircle, Monitor, Moon, PlugZap, Radio, Search, Sparkles, Sun, Trash2, WifiOff, X } from "lucide-react";
 import { useGita } from "@/lib/store/useGitaStore";
 import { useModal } from "@/lib/hooks/useModal";
-import { useConnection, useSettings } from "@/lib/store/settingsStore";
-import { PROVIDER_ORDER, PROVIDERS, type ProviderId } from "@/lib/llm/providers";
+import { ADDRESSED, useConnection, useSettings } from "@/lib/store/settingsStore";
+import { modelLabel, PROVIDER_ORDER, PROVIDERS, type ProviderId } from "@/lib/llm/providers";
 import { Notice } from "@/components/ui/primitives";
+import { BrowserModelForm } from "./BrowserModelForm";
+
+/** Ollama and custom servers are reached by the server at an address on this computer, so they need a local run. */
+const onThisComputer = () => typeof window !== "undefined" && ["localhost", "127.0.0.1", "[::1]", "::1"].includes(window.location.hostname);
 
 type Section = "model" | "search" | "appearance" | "data";
 // Everyday settings first; the AI provider, search engine and graph-database integrations are optional extras.
@@ -20,8 +24,18 @@ const SECTIONS: { id: Section; label: string; icon: React.ReactNode }[] = [
 function StatusBadge({ p }: { p: ProviderId }) {
   const env = useSettings((s) => s.env?.providers[p]);
   const key = useSettings((s) => s.keys[p]);
+  const address = useSettings((s) => s.baseUrls[p]);
   const base = "inline-flex items-center gap-1.5 text-[11.5px]";
+  if (p === "browser") return <span className={`${base} text-text-3`}>On this device, no key</span>;
   if (p === "ollama") return <span className={`${base} text-text-3`}>Runs locally, no key</span>;
+  if (p === "custom")
+    return address || env?.configured ? (
+      <span className={`${base} text-good`}>
+        <span className="h-1.5 w-1.5 rounded-full bg-good" /> Address set
+      </span>
+    ) : (
+      <span className={`${base} text-text-3`}>Your own server</span>
+    );
   if (env?.configured)
     return (
       <span className={`${base} text-good`} title={`${env.source}: ${env.masked}`}>
@@ -50,12 +64,18 @@ function Field({ label, children, hint, htmlFor }: { label: React.ReactNode; chi
 }
 
 function ProviderForm({ p }: { p: ProviderId }) {
+  if (p === "browser") return <BrowserModelForm />;
+  return <ApiProviderForm p={p} />;
+}
+
+function ApiProviderForm({ p }: { p: ProviderId }) {
   const info = PROVIDERS[p];
+  const addressed = ADDRESSED.includes(p);
   const s = useSettings();
   const env = s.env?.providers[p];
   const [key, setKey] = useState(s.keys[p] || "");
   const [model, setModel] = useState(s.models[p] || env?.model || info.defaultModel);
-  const [baseUrl, setBaseUrl] = useState(s.ollamaBaseUrl);
+  const [baseUrl, setBaseUrl] = useState(s.baseUrls[p] || env?.baseUrl || (p === "ollama" ? info.baseUrl : ""));
   const [show, setShow] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [testing, setTesting] = useState(false);
@@ -66,6 +86,7 @@ function ProviderForm({ p }: { p: ProviderId }) {
   useEffect(() => {
     setKey(useSettings.getState().keys[p] || "");
     setModel(useSettings.getState().models[p] || useSettings.getState().env?.providers[p]?.model || PROVIDERS[p].defaultModel);
+    setBaseUrl(useSettings.getState().baseUrls[p] || useSettings.getState().env?.providers[p]?.baseUrl || (p === "ollama" ? PROVIDERS[p].baseUrl : ""));
     setMsg(null);
     setLive(null);
     setLiveErr("");
@@ -76,12 +97,13 @@ function ProviderForm({ p }: { p: ProviderId }) {
     setLiveErr("");
     const headers: Record<string, string> = {};
     if (key) headers["x-gitaviswa-key"] = key;
-    const qs = new URLSearchParams({ provider: p, ...(p === "ollama" ? { baseUrl } : {}) });
+    const qs = new URLSearchParams({ provider: p, ...(addressed && baseUrl ? { baseUrl } : {}) });
     const r = await fetch(`/api/settings/models?${qs}`, { headers }).then((x) => x.json()).catch((e) => ({ error: String(e) }));
     if (r.error) setLiveErr(r.error);
     else setLive({ models: r.models, recommended: r.recommended });
   };
-  const connected = p === "ollama" || !!key || !!env?.configured;
+  const connected = p === "ollama" || (p === "custom" ? !!baseUrl.trim() : !!key || !!env?.configured);
+  const local = onThisComputer();
   useEffect(() => {
     if (connected) loadLive();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -91,7 +113,7 @@ function ProviderForm({ p }: { p: ProviderId }) {
 
   const save = async () => {
     setSaving(true);
-    const r = await s.saveProvider(p, { key: info.envKey ? key : undefined, model, baseUrl: p === "ollama" ? baseUrl : undefined, makeDefault: true });
+    const r = await s.saveProvider(p, { key: info.envKey ? key : undefined, model, baseUrl: addressed ? baseUrl : undefined, makeDefault: true });
     setSaving(false);
     setMsg({ ok: true, text: r.message });
   };
@@ -100,7 +122,7 @@ function ProviderForm({ p }: { p: ProviderId }) {
     setMsg(null);
     const headers: Record<string, string> = { "Content-Type": "application/json" };
     if (key) headers["x-gitaviswa-key"] = key;
-    const res = await fetch("/api/settings/test", { method: "POST", headers, body: JSON.stringify({ provider: p, model, baseUrl: p === "ollama" ? baseUrl : undefined }) }).then((r) => r.json()).catch((e) => ({ ok: false, error: String(e) }));
+    const res = await fetch("/api/settings/test", { method: "POST", headers, body: JSON.stringify({ provider: p, model, baseUrl: addressed ? baseUrl : undefined }) }).then((r) => r.json()).catch((e) => ({ ok: false, error: String(e) }));
     setTesting(false);
     setMsg(res.ok ? { ok: true, text: `Connected. ${info.name} replied in ${res.latencyMs} ms using ${res.model}.${res.fallbackFrom ? ` “${res.fallbackFrom}” is retired, so ${res.model} was used instead.` : ""}` } : { ok: false, text: res.error || "The test request failed." });
     if (res.ok && res.fallbackFrom) setModel(res.model);
@@ -122,7 +144,13 @@ function ProviderForm({ p }: { p: ProviderId }) {
         <p className="mt-0.5 text-[13px] text-text-3">{info.tagline}</p>
       </div>
 
-      {env?.configured && info.envKey && (
+      {addressed && !local && (
+        <Notice icon={<Info size={14} />}>
+          {info.name} works only when GitaViśva runs on your own computer (<code className="text-text">npm run dev</code>), because this site&apos;s server cannot reach addresses on your network. Here, choose a hosted provider or the model that runs in this browser.
+        </Notice>
+      )}
+
+      {env?.configured && info.envKey && !addressed && (
         <Notice tone="accent" icon={<Check size={14} />}>
           {info.envKey} was found in <code className="text-text">{env.source}</code> ({env.masked}), so there is nothing to type. A key entered below overrides it in this browser only.
         </Notice>
@@ -130,16 +158,18 @@ function ProviderForm({ p }: { p: ProviderId }) {
 
       {info.envKey && (
         <Field
-          label="API key"
+          label={info.keyOptional ? "API key (if your server asks for one)" : "API key"}
           htmlFor={`key-${p}`}
           hint={
-            <a href={info.keyUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-medium text-accent-text hover:underline">
-              Get a {info.name} key <ExternalLink size={11} />
-            </a>
+            info.keyOptional ? undefined : (
+              <a href={info.keyUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-medium text-accent-text hover:underline">
+                Get a {info.name} key <ExternalLink size={11} />
+              </a>
+            )
           }
         >
           <div className="flex gap-1.5">
-            <input id={`key-${p}`} className="field font-mono !text-[12.5px]" type={show ? "text" : "password"} placeholder={env?.configured ? "Using the key from your .env file" : `${info.keyPrefix || ""}…`} value={key} onChange={(e) => setKey(e.target.value)} autoComplete="off" spellCheck={false} />
+            <input id={`key-${p}`} className="field font-mono !text-[12.5px]" type={show ? "text" : "password"} placeholder={env?.configured && !addressed ? "Using the key from your .env file" : info.keyOptional ? "Leave empty if none" : `${info.keyPrefix || ""}…`} value={key} onChange={(e) => setKey(e.target.value)} autoComplete="off" spellCheck={false} />
             <button type="button" className="btn btn-icon h-9 w-9 shrink-0" onClick={() => setShow(!show)} aria-label={show ? "Hide key" : "Show key"}>
               {show ? <EyeOff size={14} /> : <Eye size={14} />}
             </button>
@@ -147,9 +177,13 @@ function ProviderForm({ p }: { p: ProviderId }) {
         </Field>
       )}
 
-      {p === "ollama" && (
-        <Field label="Ollama address" htmlFor="ollama-url" hint={`Run \`ollama serve\` and \`ollama pull ${model}\`. Everything stays on this machine.`}>
-          <input id="ollama-url" className="field font-mono !text-[12.5px]" value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} />
+      {addressed && (
+        <Field
+          label={p === "ollama" ? "Ollama address" : "Server address"}
+          htmlFor={`url-${p}`}
+          hint={p === "ollama" ? `Run \`ollama serve\` and \`ollama pull ${model}\`. Everything stays on this machine.` : "The address up to /v1, for example http://localhost:1234/v1 for LM Studio or http://localhost:8000/v1 for vLLM."}
+        >
+          <input id={`url-${p}`} className="field font-mono !text-[12.5px]" value={baseUrl} placeholder={info.baseUrl} onChange={(e) => setBaseUrl(e.target.value)} spellCheck={false} />
         </Field>
       )}
 
@@ -157,7 +191,7 @@ function ProviderForm({ p }: { p: ProviderId }) {
         label={
           <>
             Model
-            {live && <span className="font-normal text-text-3">{live.models.length} available to this key</span>}
+            {live && <span className="font-normal text-text-3">{live.models.length} available{addressed ? "" : " to this key"}</span>}
             {connected && (
               <button type="button" className="ml-auto font-normal text-text-3 hover:text-text" onClick={loadLive}>
                 Refresh list
@@ -212,13 +246,13 @@ function ProviderForm({ p }: { p: ProviderId }) {
       )}
 
       <div className="flex flex-wrap gap-2 border-t border-line pt-5">
-        <button type="submit" className="btn btn-primary" disabled={saving}>
+        <button type="submit" className="btn btn-primary" disabled={saving || (p === "custom" && (!baseUrl.trim() || !model.trim()))}>
           {saving ? <LoaderCircle size={14} className="animate-spin" /> : <Check size={14} />} Save and use
         </button>
-        <button type="button" className="btn" onClick={test} disabled={testing || (!!info.envKey && !key && !env?.configured)}>
+        <button type="button" className="btn" onClick={test} disabled={testing || (!!info.envKey && !info.keyOptional && !key && !env?.configured) || (p === "custom" && !baseUrl.trim())}>
           {testing ? <LoaderCircle size={14} className="animate-spin" /> : <PlugZap size={14} />} {testing ? "Testing" : "Test connection"}
         </button>
-        {info.envKey && (s.keys[p] || env?.source === ".env.local") && (
+        {info.envKey && (s.keys[p] || (!addressed && env?.source === ".env.local")) && (
           <button type="button" className="btn btn-ghost btn-danger ml-auto" onClick={async () => (await s.forgetKey(p), setKey(""), setMsg({ ok: true, text: "Key removed from this browser and from .env.local." }))}>
             <Trash2 size={14} /> Remove key
           </button>
@@ -241,7 +275,7 @@ function ModelSection() {
   const active = useSettings((s) => s.active);
   const setActive = useSettings((s) => s.setActive);
   const conn = useConnection();
-  const [tab, setTab] = useState<ProviderId>(active || "groq");
+  const [tab, setTab] = useState<ProviderId>(active || "browser");
   return (
     <div>
       <h2 className="text-[18px] font-semibold text-text">Language model</h2>
@@ -249,7 +283,7 @@ function ModelSection() {
       <div className="mt-3">
         {conn ? (
           <Notice tone="accent" icon={<Check size={14} />}>
-            In use: <span className="font-medium text-text">{PROVIDERS[conn.provider].name}</span>, {conn.model}
+            In use: <span className="font-medium text-text">{PROVIDERS[conn.provider].name}</span>, {modelLabel(conn.provider, conn.model)}
           </Notice>
         ) : (
           <Notice icon={<WifiOff size={14} />}>Offline mode. Answers are assembled directly from the graph.</Notice>

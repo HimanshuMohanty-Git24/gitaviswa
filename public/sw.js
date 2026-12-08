@@ -1,7 +1,7 @@
 // GitaViswa service worker — makes the graph, verses, commentaries and app shell available offline.
 // Cache-first for immutable build assets and the knowledge-graph data; network-first for pages and APIs.
 // Bump VERSION when files under /images/ or /data/ are replaced in place (they are cache-first and not content-hashed).
-// v3: corrected recitation URLs in gita-verses.json (issue #1).
+// v3: corrected recitation URLs in gita-verses.json (issue #1); older caches are cleared, other apps' are kept.
 const VERSION = "gitaviswa-v3";
 const SHELL = ["/", "/data/gita-verses.json", "/data/gita-graph.json", "/favicon.svg"];
 
@@ -13,7 +13,8 @@ self.addEventListener("activate", (e) => {
   e.waitUntil(
     caches
       .keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== VERSION).map((k) => caches.delete(k))))
+      // Only this app's own caches: "transformers-cache" holds in-browser models people chose to download.
+      .then((keys) => Promise.all(keys.filter((k) => k.startsWith("gitaviswa-") && k !== VERSION).map((k) => caches.delete(k))))
       .then(() => self.clients.claim()),
   );
 });

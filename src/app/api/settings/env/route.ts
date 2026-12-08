@@ -16,12 +16,15 @@ export async function GET(req: Request) {
   for (const id of PROVIDER_ORDER) {
     const p = PROVIDERS[id];
     const key = shared && p.envKey ? process.env[p.envKey]?.trim() : undefined;
+    // Ollama and custom servers are "configured" by an address; the browser model needs nothing from the server.
+    const base = shared && p.envBaseUrl ? process.env[p.envBaseUrl]?.trim() || null : null;
+    const byAddress = !!p.envBaseUrl;
     providers[id] = {
-      configured: p.envKey ? !!key : shared && !!process.env.OLLAMA_BASE_URL?.trim(),
-      source: p.envKey ? (key ? sourceOf(p.envKey) : null) : shared ? sourceOf("OLLAMA_BASE_URL") : null,
+      configured: p.inBrowser ? false : byAddress ? !!base : !!key,
+      source: byAddress ? (base ? sourceOf(p.envBaseUrl!) : null) : key ? sourceOf(p.envKey!) : null,
       masked: key ? maskKey(key) : null,
-      model: process.env[p.envModel]?.trim() || null,
-      ...(id === "ollama" ? { baseUrl: (shared && process.env.OLLAMA_BASE_URL?.trim()) || null } : {}),
+      model: (p.envModel && process.env[p.envModel]?.trim()) || null,
+      ...(byAddress ? { baseUrl: base } : {}),
     };
   }
   const def = process.env.LLM_PROVIDER?.trim();
@@ -53,21 +56,22 @@ export async function POST(req: Request) {
   if (!allowed.allowed) return NextResponse.json({ written: false, reason: allowed.reason });
 
   const p = PROVIDERS[body.provider];
+  if (p.inBrowser) return NextResponse.json({ written: false, reason: "The in-browser model keeps its settings in this browser." });
   const updates: Record<string, string | null> = {};
   if (body.apiKey !== undefined && p.envKey) {
     const k = String(body.apiKey).trim();
     if (k && !isSafeEnvValue(k)) return NextResponse.json({ written: false, reason: "That key contains characters that cannot be stored safely." }, { status: 400 });
     updates[p.envKey] = k || null;
   }
-  if (body.model) {
+  if (body.model && p.envModel) {
     const m = String(body.model).trim();
     if (!/^[\w.:/@-]{1,120}$/.test(m)) return NextResponse.json({ written: false, reason: "Invalid model id." }, { status: 400 });
     updates[p.envModel] = m;
   }
-  if (body.baseUrl && p.envBaseUrl) {
+  if (body.baseUrl !== undefined && p.envBaseUrl) {
     const u = String(body.baseUrl).trim();
-    if (!/^https?:\/\/[^\s"'`]{1,200}$/.test(u)) return NextResponse.json({ written: false, reason: "Invalid base URL." }, { status: 400 });
-    updates[p.envBaseUrl] = u;
+    if (u && !/^https?:\/\/[^\s"'`]{1,200}$/.test(u)) return NextResponse.json({ written: false, reason: "Invalid base URL." }, { status: 400 });
+    updates[p.envBaseUrl] = u || null;
   }
   if (body.makeDefault) updates.LLM_PROVIDER = body.provider;
   if (!Object.keys(updates).length) return NextResponse.json({ written: false, reason: "Nothing to save." });

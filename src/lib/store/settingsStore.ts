@@ -5,6 +5,9 @@ import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { PROVIDER_ORDER, PROVIDERS, type ProviderId } from "@/lib/llm/providers";
 
+/** Providers reached at an address the user chooses (only honoured when GitaViśva runs on this computer). */
+export const ADDRESSED: ProviderId[] = ["ollama", "custom"];
+
 export interface EnvProviderStatus {
   configured: boolean;
   source: string | null;
@@ -31,7 +34,8 @@ interface SettingsState {
   active: ProviderId | null;
   keys: Partial<Record<ProviderId, string>>;
   models: Partial<Record<ProviderId, string>>;
-  ollamaBaseUrl: string;
+  /** addresses for Ollama and custom OpenAI-compatible servers */
+  baseUrls: Partial<Record<ProviderId, string>>;
   semantic: boolean;
   env: EnvStatus | null;
   envLoaded: boolean;
@@ -50,7 +54,7 @@ export const useSettings = create<SettingsState>()(
       active: null,
       keys: {},
       models: {},
-      ollamaBaseUrl: "http://localhost:11434",
+      baseUrls: {},
       semantic: true,
       env: null,
       envLoaded: false,
@@ -62,13 +66,16 @@ export const useSettings = create<SettingsState>()(
           const env = (await res.json()) as EnvStatus;
           set({ env, envLoaded: true });
           // Auto-connect: if nothing chosen yet, adopt the .env default or the first configured provider.
+          // Never auto-select the in-browser model: it downloads hundreds of megabytes, so that is the visitor's call.
           if (!get().active) {
-            const usable = (p: ProviderId | null) => !!p && (p === "ollama" || env.providers[p]?.configured || !!get().keys[p]);
+            const usable = (p: ProviderId | null) => !!p && p !== "browser" && (p === "ollama" || env.providers[p]?.configured || !!get().keys[p]);
             const def = usable(env.defaultProvider) ? env.defaultProvider : null;
-            const first = def || PROVIDER_ORDER.find((p) => p !== "ollama" && env.providers[p]?.configured) || PROVIDER_ORDER.find((p) => get().keys[p]) || null;
+            const first = def || PROVIDER_ORDER.find((p) => p !== "ollama" && p !== "browser" && env.providers[p]?.configured) || PROVIDER_ORDER.find((p) => get().keys[p]) || null;
             if (first) set({ active: first });
           }
-          if (env.providers.ollama?.baseUrl && get().ollamaBaseUrl === "http://localhost:11434") set({ ollamaBaseUrl: env.providers.ollama.baseUrl });
+          const baseUrls = { ...get().baseUrls };
+          for (const p of ADDRESSED) if (env.providers[p]?.baseUrl && !baseUrls[p]) baseUrls[p] = env.providers[p].baseUrl!;
+          set({ baseUrls });
         } catch {
           set({ envLoaded: true });
         }
@@ -86,7 +93,14 @@ export const useSettings = create<SettingsState>()(
           else delete keys[p];
         }
         if (input.model) models[p] = input.model;
-        set({ keys, models, ...(p === "ollama" && input.baseUrl ? { ollamaBaseUrl: input.baseUrl } : {}), ...(input.makeDefault ? { active: p } : {}) });
+        const baseUrls = { ...get().baseUrls };
+        if (ADDRESSED.includes(p) && input.baseUrl !== undefined) {
+          if (input.baseUrl.trim()) baseUrls[p] = input.baseUrl.trim();
+          else delete baseUrls[p];
+        }
+        set({ keys, models, baseUrls, ...(input.makeDefault ? { active: p } : {}) });
+        // The in-browser model has nothing for the server to keep.
+        if (p === "browser") return { browser: true, env: "skipped", message: "Saved in this browser." };
 
         try {
           const res = await fetch("/api/settings/env", {
@@ -113,19 +127,33 @@ export const useSettings = create<SettingsState>()(
     }),
     {
       name: "gitaviswa:agni-kunda",
-      partialize: (s) => ({ active: s.active, keys: s.keys, models: s.models, ollamaBaseUrl: s.ollamaBaseUrl, semantic: s.semantic }),
+      version: 1,
+      partialize: (s) => ({ active: s.active, keys: s.keys, models: s.models, baseUrls: s.baseUrls, semantic: s.semantic }),
+      // v0 kept one ollamaBaseUrl; v1 keeps an address per provider.
+      migrate: (persisted, version) => {
+        const old = (persisted || {}) as Partial<SettingsState> & { ollamaBaseUrl?: string };
+        if (version < 1) {
+          const { ollamaBaseUrl, ...rest } = old;
+          return { ...rest, baseUrls: ollamaBaseUrl && ollamaBaseUrl !== "http://localhost:11434" ? { ollama: ollamaBaseUrl } : {} } as SettingsState;
+        }
+        return old as SettingsState;
+      },
     },
   ),
 );
 
-export type Connection = { provider: ProviderId; via: "browser" | "env" | "local"; model: string } | null;
+/** via: "browser" = a key kept in this browser, "env" = the server's .env, "local" = an address on this computer,
+ *  "device" = the model runs inside this browser. */
+export type Connection = { provider: ProviderId; via: "browser" | "env" | "local" | "device"; model: string } | null;
 
 /** The provider Partha-Sarathi will actually use right now (null → offline graph-composed answers). */
-export function currentConnection(s: Pick<SettingsState, "active" | "keys" | "models" | "env">): Connection {
+export function currentConnection(s: Pick<SettingsState, "active" | "keys" | "models" | "env"> & { baseUrls?: SettingsState["baseUrls"] }): Connection {
   const p = s.active;
-  if (!p) return null;
+  if (!p || !PROVIDERS[p]) return null;
   const model = s.models[p] || s.env?.providers[p]?.model || PROVIDERS[p].defaultModel;
+  if (p === "browser") return { provider: p, via: "device", model };
   if (p === "ollama") return { provider: p, via: "local", model };
+  if (p === "custom") return model && (s.baseUrls?.custom || s.env?.providers.custom?.configured) ? { provider: p, via: "local", model } : null;
   if (s.keys[p]) return { provider: p, via: "browser", model };
   if (s.env?.providers[p]?.configured) return { provider: p, via: "env", model };
   return null;
@@ -141,5 +169,6 @@ export function useConnection(): Connection {
   const keys = useSettings((s) => s.keys);
   const models = useSettings((s) => s.models);
   const env = useSettings((s) => s.env);
-  return useMemo(() => currentConnection({ active, keys, models, env }), [active, keys, models, env]);
+  const baseUrls = useSettings((s) => s.baseUrls);
+  return useMemo(() => currentConnection({ active, keys, models, env, baseUrls }), [active, keys, models, env, baseUrls]);
 }

@@ -163,15 +163,23 @@ Your saved thoughts, settings and API key are kept in your browser, not in the f
 
 This step is optional. Without it, everything except AI-written text still works: the graph, the reader, commentaries, recitation, search, Reflect, and Ask, which then puts its answer together directly from the graph. Connecting a language model adds written answers in Ask, explanations of paths, AI translations of Sanskrit-only commentaries, and verse meanings in more Indian languages.
 
-To connect one you need an **API key**: a password-like code that lets GitaViśva use an AI service on your behalf. You create it on the service's website and paste it into GitaViśva.
+The simplest way needs no key at all: **In this browser** downloads a small open model once (about 250 MB to 1.1 GB, depending on the model) and runs it on your device. Nothing you type leaves it, and it keeps working offline. Its answers are simpler than those of a hosted service, and each answer is checked: if it cites a verse that does not exist or goes in circles, Ask shows the answer composed from the graph instead. It is fastest in Chrome or Edge on a computer with a graphics chip (WebGPU); without one it runs on the processor, more slowly.
+
+For fuller answers, connect an AI service with an **API key**: a password-like code that lets GitaViśva use the service on your behalf. You create it on the service's website and paste it into GitaViśva.
 
 | Service | Cost | Get a key at | The key starts with |
 | --- | --- | --- | --- |
+| **In this browser** | Free, no key. A one-time download; runs on your device | (nothing to get) | no key |
 | **Groq** (recommended) | Free plan with daily limits | [console.groq.com/keys](https://console.groq.com/keys) | `gsk_` |
+| **Google Gemini** | Free plan with daily limits | [aistudio.google.com/apikey](https://aistudio.google.com/apikey) | `AIza` |
 | **OpenRouter** | Free models (names ending in `:free`): 50 requests a day, or 1,000 a day after a one-time purchase of $10 of credit | [openrouter.ai/keys](https://openrouter.ai/keys) | `sk-or-` |
-| **Ollama** | Free, runs on your own computer, no key. Needs a fairly powerful computer and works only when GitaViśva runs on the same computer. | [ollama.com/download](https://ollama.com/download) | no key |
+| **Anthropic** (Claude) | Paid, pay as you go | [platform.claude.com/settings/keys](https://platform.claude.com/settings/keys) | `sk-ant-` |
 | **OpenAI** | Paid, pay as you go | [platform.openai.com/api-keys](https://platform.openai.com/api-keys) | `sk-` |
+| **Mistral** | Free experiment plan, then paid | [console.mistral.ai/api-keys](https://console.mistral.ai/api-keys) | (no fixed start) |
+| **DeepSeek** | Paid, low prices | [platform.deepseek.com/api_keys](https://platform.deepseek.com/api_keys) | `sk-` |
 | **xAI** (Grok) | Paid | [console.x.ai](https://console.x.ai) | `xai-` |
+| **Ollama** | Free, runs on your own computer, no key. Needs a fairly powerful computer and works only when GitaViśva runs on the same computer. | [ollama.com/download](https://ollama.com/download) | no key |
+| **Other (OpenAI-compatible)** | Your own server: LM Studio, vLLM, LiteLLM and others. Works only when GitaViśva runs on the same computer. | your server's address, such as `http://localhost:1234/v1` | optional |
 
 ### Get a free Groq key (about 2 minutes)
 
@@ -182,6 +190,8 @@ To connect one you need an **API key**: a password-like code that lets GitaViśv
 For **OpenRouter**, sign in at [openrouter.ai](https://openrouter.ai), open [openrouter.ai/keys](https://openrouter.ai/keys), create a key and copy it. Then, in GitaViśva, pick one of the models listed under **Free models**.
 
 For **Ollama**, install it from [ollama.com/download](https://ollama.com/download), run `ollama pull llama3.1` in a terminal, then choose **Local Ollama** in GitaViśva.
+
+For **In this browser**, open Settings, choose **In this browser**, pick a model (GitaViśva suggests one for your device and shows each download's size) and click **Download and use**. The download happens once; **Remove** (the bin icon) frees the space again.
 
 ### Paste the key into GitaViśva
 
@@ -297,9 +307,10 @@ flowchart LR
     GR & OR --> RAG["GraphRAG engine<br/>route → search → 2-hop → rank → subgraph"]
     RAG --> UI3["CosmicGraph3D"] & UI2["LineageGraph2D"] & CH["Pārtha-Sārathi"] & MD["Manas-Darpaṇa"]
     MD <--> IDB[("IndexedDB")]
+    CH -.->|"in-browser model"| WK["Web Worker · Transformers.js"] <--> CS[("Cache Storage")]
   end
   subgraph Server["Next.js route handlers (Vercel functions)"]
-    CH -->|"context + BYOK key"| API["/api/chat"] --> P["Groq · OpenRouter · xAI · OpenAI · Ollama"]
+    CH -->|"context + BYOK key"| API["/api/chat"] --> P["Groq · Gemini · OpenRouter · Anthropic · OpenAI · Mistral · DeepSeek · xAI · Ollama · custom"]
     SET["/api/settings/env"] <--> ENV[(".env.local")]
     EMB["/api/embed"] --> TF["transformers.js · MiniLM"]
     NEO["/api/neo4j"] --> N4J[("Neo4j")]
@@ -368,7 +379,11 @@ Open **Settings** (the gear icon in the top bar; its dot shows whether a model i
 
 - **Detected automatically:** keys in `.env.local`, `.env` or the environment show a green **"Connected via .env"** badge (masked, e.g. `gsk_…abcd`) when the app is opened on the same machine. You never type them.
 - **Saved twice:** a key entered in the modal is stored in `localStorage` and POSTed to `/api/settings/env`, which upserts `.env.local` (preserving other lines, written atomically) and updates `process.env` live. It survives restarts and cleared browsers.
-- **Providers:** Groq (`openai/gpt-oss-120b`, `openai/gpt-oss-20b`, `qwen/qwen3.8-27b`), OpenRouter (one-click **free** presets: `meta-llama/llama-3.3-70b-instruct:free`, `google/gemma-3-27b-it:free`, `deepseek/deepseek-r1:free`), xAI (`grok-2-latest`), OpenAI (`gpt-4o-mini` / `gpt-4o`), and local **Ollama** (`http://localhost:11434`). Any model id can be typed; the modal lists the models your key can actually use (live from the provider's `/models`), flags unavailable ones, and **Test** does a live round-trip.
+- **Providers** (presets checked against each provider's docs on 2026-12-08):
+  - **In this browser:** Transformers.js in a Web Worker, models from the ONNX Community on Hugging Face: LFM2.5 350M, Qwen3 0.6B, Gemma 3 1B, LFM3 1.7B and Qwen3 4B. The settings show each model's measured download for this device (q4f16 on WebGPU with 16-bit shaders, q4 otherwise), suggest one from the device's graphics chip and memory, show download progress, and remove downloads. Files stay in Cache Storage (`transformers-cache`), which the service worker leaves alone. Small models get short prompts and a shorter context (`compactGrounding` in the GraphRAG engine), and their answers pass `reviewLocalAnswer` (`src/lib/llm/localModel.ts`) before they are shown: invented verse numbers or a reply that loops fall back to the graph answer.
+  - **Hosted:** Groq (`openai/gpt-oss-120b`, `openai/gpt-oss-20b`, `qwen/qwen3.8-27b`), Google Gemini (`gemini-flash-latest`, through its OpenAI-compatible endpoint), OpenRouter (one-click **free** presets: `google/gemma-4-31b-it:free`, `nvidia/nemotron-3-ultra-550b-a55b:free`, `google/gemma-4-26b-a4b-it:free`), Anthropic (`claude-opus-5-5`, `claude-sonnet-5-5`, `claude-haiku-5-5`, through the official `@anthropic-ai/sdk` with low effort and server-side fallbacks), OpenAI (`gpt-6.1-terra` and others), Mistral (`mistral-small-latest` …), DeepSeek (`deepseek-flash`, `deepseek-v4-pro`) and xAI (`grok-4.3`, `grok-4.7`).
+  - **On your computer:** Ollama (`http://localhost:11434`) and any OpenAI-compatible server (`CUSTOM_BASE_URL`, for example LM Studio at `http://localhost:1234/v1`), honoured for local requests only.
+  - Any model id can be typed; the modal lists the models your key can actually use (live from the provider's `/models`), flags unavailable ones, and **Test** does a live round-trip. When a provider rejects a parameter (for example `max_tokens` or `temperature` on some reasoning models), the request is adapted and retried once per parameter.
 - **Retired models never strand you:** providers retire models (Groq dropped the Llama 3.x line in 2026). If the configured model is gone, the server picks the best available one, remembers the substitution, reports it in an `X-GitaViswa-Model-Fallback` header, and the companion shows a note and adopts the working model in the browser.
 - **Security model:**
   - Writes only from loopback with a same-origin `Origin` header (CSRF guard), and only in `next dev` unless `GITAVISWA_ALLOW_ENV_WRITE=true`.
@@ -429,12 +444,12 @@ src/
     reader/            VerseExplorer · PadacchedaLexicon · ChapterReader · AudioDock
     chat/              GraphRagChatbot · SubgraphCitationChips · RichText
     manas/             PersonalMindMapper
-    settings/          ByokSettingsModal
+    settings/          ByokSettingsModal · BrowserModelForm
     layout/            TopNav + MobileTabBar · views (names & purposes) · SidePanel (RightDock: details / Ask) · CommandPalette (⌘K, /) · Welcome guide
   lib/
     graph/             graphStore (graphology) · pathfinder (Dijkstra) · communities (Louvain) · relations
     graphrag/          engine · search (Orama) · router · citations · prompts · safety · text
-    llm/               providers · client (server, SSE) · browser
+    llm/               providers · client (server: OpenAI-compatible SSE, Anthropic SDK) · browser · inBrowser + inference.worker (Transformers.js) · localModel
     store/             useGitaStore · settingsStore · audioStore · personalStore (IndexedDB)
     indic/             regional-script transliteration
     server/            data cache · .env.local writer · localhost guard

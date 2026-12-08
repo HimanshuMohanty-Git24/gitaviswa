@@ -4,7 +4,8 @@ import { create } from "zustand";
 import { ArrowDown, ArrowUp, HeartHandshake, Info, NotebookPen, Square, Trash2, X } from "lucide-react";
 import { useGita } from "@/lib/store/useGitaStore";
 import { useConnection, useSettings } from "@/lib/store/settingsStore";
-import { composeOfflineAnswer, retrieve, type Retrieval } from "@/lib/graphrag/engine";
+import { compactGrounding, composeOfflineAnswer, retrieve, verseBullets, type Retrieval } from "@/lib/graphrag/engine";
+import { citesVerse, withVerses } from "@/lib/llm/localModel";
 import { embedQuery } from "@/lib/graphrag/search";
 import { CRISIS_RESOURCES } from "@/lib/graphrag/safety";
 import { askIntent, intentNote, isFollowUp } from "@/lib/graphrag/intent";
@@ -12,7 +13,8 @@ import { themeLabel } from "@/lib/graphrag/reflect";
 import { useDraft } from "@/lib/store/draftStore";
 import { uid as newId } from "@/lib/store/thoughtModel";
 import { streamFromApi } from "@/lib/llm/browser";
-import { PROVIDERS } from "@/lib/llm/providers";
+import { modelLabel, PROVIDERS } from "@/lib/llm/providers";
+import { useLocalModel } from "@/lib/llm/inBrowser";
 import { Notice } from "@/components/ui/primitives";
 import { RichText } from "./RichText";
 import { SubgraphCitationChips } from "./SubgraphCitationChips";
@@ -69,7 +71,14 @@ function CrisisCard() {
   );
 }
 
-function Thinking({ phase }: { phase?: Msg["phase"] }) {
+function Thinking({ phase, local }: { phase?: Msg["phase"]; local?: boolean }) {
+  const lm = useLocalModel();
+  let text = phase === "writing" ? "Writing the answer" : "Searching the graph";
+  if (local && phase === "writing" && lm.status === "loading") {
+    const mb = (b: number) => Math.round(b / 1e6);
+    const name = lm.model ? modelLabel("browser", lm.model) : "the model";
+    text = lm.note || (lm.progress?.total ? `Downloading ${name}: ${mb(lm.progress.loaded)} of ${mb(lm.progress.total)} MB. Only the first time` : `Loading ${name} in this browser`);
+  }
   return (
     <div className="flex items-center gap-2.5 text-[13px] text-text-3" role="status">
       <span className="flex gap-1" aria-hidden>
@@ -77,7 +86,7 @@ function Thinking({ phase }: { phase?: Msg["phase"] }) {
           <span key={i} className="h-1.5 w-1.5 animate-pulse rounded-full bg-text-3" style={{ animationDelay: `${i * 160}ms` }} />
         ))}
       </span>
-      {phase === "writing" ? "Writing the answer" : "Searching the graph"}
+      {text}
     </div>
   );
 }
@@ -154,16 +163,34 @@ export function GraphRagChatbot({ onClose }: { onClose: () => void }) {
     } else {
       const ac = new AbortController();
       abortRef.current = ac;
-      const r = await streamFromApi({ mode: "chat", question: q, context: `${retrieval.context}\n\n# How to answer\n${intentNote(intent)}`, history, signal: ac.signal, onToken: (_t, full) => patch(aid, { content: full }) });
+      const local = conn.provider === "browser";
+      const r = await streamFromApi({
+        mode: "chat",
+        question: q,
+        context: `${retrieval.context}\n\n# How to answer\n${intentNote(intent)}`,
+        grounding: local ? compactGrounding(ctx, retrieval) : undefined,
+        history,
+        signal: ac.signal,
+        onToken: (_t, full) => patch(aid, { content: full }),
+      });
       // Adopt the working model in this browser so the header and later requests skip the retired one.
       if (r.ok && r.fallbackFrom && r.model) useSettings.getState().setModel(conn.provider, r.model);
+      // A small in-browser model may answer without citing; the graph then supplies the verses.
+      const grounded = local && r.ok && !citesVerse(r.text) && !retrieval.crisis;
       if (r.ok && r.text.trim())
         patch(aid, {
+          content: grounded ? withVerses(r.text, verseBullets(ctx, retrieval, 3)) : r.text,
           streaming: false,
           via: `${PROVIDERS[conn.provider].name}, ${r.model}`,
-          note: r.fallbackFrom ? `“${r.fallbackFrom}” is no longer offered by ${r.provider}, so ${r.model} answered and is now selected in this browser. Update ${PROVIDERS[conn.provider].envModel} in .env (or choose a model in Settings) to make this permanent.` : undefined,
+          note: r.fallbackFrom
+            ? `“${r.fallbackFrom}” is no longer offered by ${r.provider}, so ${r.model} answered and is now selected in this browser. Update ${PROVIDERS[conn.provider].envModel} in .env (or choose a model in Settings) to make this permanent.`
+            : grounded
+              ? "The verses were added from the graph, because the model in this browser did not cite any."
+              : undefined,
         });
       else if (ac.signal.aborted) patch(aid, { streaming: false, note: "Stopped." });
+      else if (r.code === "ungrounded") offline(`${r.model} wrote an answer that did not hold up (${r.error?.replace(/\.$/, "")}), so this one was composed from the graph instead.`);
+      else if (local) offline(`The model in this browser could not answer: ${r.error} This answer was composed from the graph instead.`);
       else offline(`${PROVIDERS[conn.provider].name} could not be reached (${r.error}). This answer was composed from the graph instead.`);
       abortRef.current = null;
     }
@@ -197,7 +224,7 @@ export function GraphRagChatbot({ onClose }: { onClose: () => void }) {
       <header className="flex h-14 shrink-0 items-center gap-2 border-b border-line pl-4 pr-2">
         <div className="min-w-0 flex-1">
           <div className="text-[14px] font-semibold leading-5 text-text">Ask</div>
-          <div className="truncate text-[12px] text-text-3">{conn ? `${PROVIDERS[conn.provider].name}, ${conn.model}` : "Offline: answers are composed from the graph"}</div>
+          <div className="truncate text-[12px] text-text-3">{conn ? `${PROVIDERS[conn.provider].name}, ${modelLabel(conn.provider, conn.model)}` : "Offline: answers are composed from the graph"}</div>
         </div>
         {messages.length > 0 && (
           <button className="btn btn-ghost btn-icon" title="Clear conversation" aria-label="Clear conversation" onClick={() => (setMessages(() => []), setHighlight(null))}>
@@ -269,7 +296,7 @@ export function GraphRagChatbot({ onClose }: { onClose: () => void }) {
                     {m.streaming && <span className="ml-0.5 inline-block h-4 w-[3px] animate-pulse rounded-sm bg-accent align-middle" aria-hidden />}
                   </div>
                 ) : (
-                  <Thinking phase={m.phase} />
+                  <Thinking phase={m.phase} local={conn?.provider === "browser"} />
                 )}
                 {m.note && <p className="mt-2 text-[12px] leading-[1.45] text-text-3">{m.note}</p>}
                 {m.retrieval && !m.streaming && <SubgraphCitationChips retrieval={m.retrieval} />}
@@ -337,7 +364,11 @@ export function GraphRagChatbot({ onClose }: { onClose: () => void }) {
         </div>
         <p className="mt-2 px-1 text-[11.5px] leading-4 text-text-3">
           A contemplative companion, not a substitute for professional care.{" "}
-          {conn ? `Your question, the last few messages and the retrieved verses are sent to ${PROVIDERS[conn.provider].name}. Your saved thoughts are not.` : "Answers are composed in this browser; nothing is sent."}
+          {conn?.via === "device"
+            ? `Answers are written by ${modelLabel(conn.provider, conn.model)} on this device; nothing is sent.`
+            : conn
+              ? `Your question, the last few messages and the retrieved verses are sent to ${PROVIDERS[conn.provider].name}. Your saved thoughts are not.`
+              : "Answers are composed in this browser; nothing is sent."}
         </p>
       </div>
     </div>
