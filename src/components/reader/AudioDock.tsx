@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { AudioLines, LoaderCircle, Pause, Play, RotateCcw, SkipBack, SkipForward, SlidersHorizontal, X } from "lucide-react";
-import { audio, setCommentaryAfter, useAudio } from "@/lib/store/audioStore";
+import { audio, setAutoAdvance, setCommentaryAfter, useAudio } from "@/lib/store/audioStore";
 import { useGita } from "@/lib/store/useGitaStore";
 import { LANG_NAME, SPOKEN_COMMENTARIES, spokenLabel } from "@/lib/commentary/traditions";
 
@@ -132,11 +132,11 @@ export function AudioDock() {
                         </button>
                       ))}
                     </div>
-                    <Toggle on={a.autoAdvance} onChange={(autoAdvance) => useAudio.setState({ autoAdvance })} label="Continue automatically" hint="Play the next verse or chapter when one ends" />
+                    <Toggle on={a.autoAdvance} onChange={setAutoAdvance} label="Continue automatically" hint="Play the next verse or chapter when one ends. When off, playback stops and waits for you." />
                     <Toggle on={a.follow} onChange={(follow) => useAudio.setState({ follow })} label="Follow along" hint="Move the graph camera and reader to the verse being recited" />
                     <label className="mt-2 block border-t border-line pt-2.5">
                       <span className="block text-[13px] text-text">After each verse, read a commentary</span>
-                      <span className="block text-[12px] leading-4 text-text-3">Read aloud by this device&apos;s voice, then on to the next verse. One verse at a time only.</span>
+                      <span className="block text-[12px] leading-4 text-text-3">Read aloud by this device&apos;s voice once the verse ends. One verse at a time only.</span>
                       <select className="field field-sm mt-1.5" value={a.commentaryAfter ?? ""} onChange={(e) => setCommentaryAfter(Number(e.target.value) || null)}>
                         <option value="">No, just the verses</option>
                         {SPOKEN_COMMENTARIES.map((c) => (

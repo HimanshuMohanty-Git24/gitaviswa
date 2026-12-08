@@ -27,6 +27,16 @@ const storedAfter = (): number | null => {
   }
 };
 
+// Off unless the listener turns it on: a recitation stays on its verse until they move on (issue #5).
+const AUTO_KEY = "gitaviswa:auto-advance";
+const storedAuto = (): boolean => {
+  try {
+    return localStorage.getItem(AUTO_KEY) === "1";
+  } catch {
+    return false;
+  }
+};
+
 /** Voices load asynchronously in some browsers; wait briefly for them. */
 function voicesReady(): Promise<SpeechSynthesisVoice[]> {
   const now = speechSynthesis.getVoices();
@@ -70,7 +80,7 @@ export const useAudio = create<AudioState>(() => ({
   mode: "verse",
   playing: false,
   loading: false,
-  autoAdvance: true,
+  autoAdvance: storedAuto(),
   follow: true,
   rate: 1,
   source: null,
@@ -91,6 +101,15 @@ export function setCommentaryAfter(authorId: number | null) {
   try {
     if (authorId) localStorage.setItem(AFTER_KEY, String(authorId));
     else localStorage.removeItem(AFTER_KEY);
+  } catch {}
+}
+
+/** Play the next verse or chapter when one ends. Remembered on this device. */
+export function setAutoAdvance(on: boolean) {
+  set({ autoAdvance: on });
+  try {
+    if (on) localStorage.setItem(AUTO_KEY, "1");
+    else localStorage.removeItem(AUTO_KEY);
   } catch {}
 }
 
