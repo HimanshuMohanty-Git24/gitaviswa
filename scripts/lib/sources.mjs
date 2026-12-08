@@ -28,10 +28,46 @@ export const VEDIC_SCRIPTURES_SLOK = (c, v) => [
   `https://vedicscriptures.github.io/bhagavad-gita/${c}/${v}/`,
 ];
 
+// Verses that holy-bhagavad-gita.org recites together in one recording: its page /chapter/1/verse/4-6/ has the
+// audio 001_004-006.mp3, and 001_005.mp3 does not exist (issue #1). Read from the site's 18 chapter pages on
+// 2026-12-08: 49 groups covering 110 verses. The other 591 verses each have their own file.
+// `npm run data:verify-audio` checks every URL against the site.
+export const RECITATION_GROUPS = {
+  1: ["4-6", "16-18", "21-22", "29-31", "32-33", "34-35", "36-37", "38-39", "45-46"],
+  2: ["42-43"],
+  3: ["1-2", "20-21"],
+  4: ["29-30"],
+  5: ["8-9", "27-28"],
+  6: ["12-13", "24-25", "41-42"],
+  8: ["1-2", "9-10", "23-26"],
+  9: ["7-8", "16-17"],
+  10: ["4-5", "12-13", "16-17"],
+  11: ["10-11", "26-27", "28-29", "41-42", "52-53"],
+  12: ["3-4", "6-7", "13-14", "18-19"],
+  13: ["8-12"],
+  14: ["3-4", "11-13", "14-15", "22-23", "24-25"],
+  15: ["3-4"],
+  16: ["1-3", "13-15", "19-20"],
+  17: ["5-6", "26-27"],
+  18: ["15-16", "51-53"],
+};
+
+/** The verses recited in the same recording as c.v: [first, last] (first === last for a verse on its own). */
+export function recitationSpan(c, v) {
+  for (const g of RECITATION_GROUPS[c] || []) {
+    const [a, b] = g.split("-").map(Number);
+    if (v >= a && v <= b) return [a, b];
+  }
+  return [v, v];
+}
+
+const pad3 = (n) => String(n).padStart(3, "0");
+
 // Per-verse Sanskrit recitation (Swami Mukundananda's holy-bhagavad-gita.org, same 701-verse numbering).
-export const VERSE_AUDIO = (c, v) => [
-  `https://www.holy-bhagavad-gita.org/media/audios/${String(c).padStart(3, "0")}_${String(v).padStart(3, "0")}.mp3`,
-];
+export const VERSE_AUDIO = (c, v) => {
+  const [a, b] = recitationSpan(c, v);
+  return [`https://www.holy-bhagavad-gita.org/media/audios/${pad3(c)}_${pad3(a)}${b > a ? `-${pad3(b)}` : ""}.mp3`];
+};
 
 // Chapter-length open recitations on archive.org (fallback for continuous chapter mode).
 export const ARCHIVE_ITEMS = [

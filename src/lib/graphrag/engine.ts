@@ -258,6 +258,38 @@ export function buildContext(ctx: RagContext, r: Retrieval): string {
   return out.join("\n");
 }
 
+const firstSentence = (t: string) => (t.match(/^.*?[.!?](?=\s|$)/)?.[0] || t).slice(0, 220);
+
+/**
+ * A short context for the small model that runs in the browser: the strongest verses with one translation each
+ * and a line per theme. Small models read slowly on a laptop and lose track of long contexts.
+ */
+export function compactGrounding(ctx: RagContext, r: Retrieval): string {
+  const n = (id: string) => ctx.graphs.nodeById.get(id);
+  const def = String(ctx.versesDoc.meta.defaults.en);
+  const out: string[] = ["Notes from the Bhagavad Gita:"];
+  for (const e of r.emotions.slice(0, 2)) {
+    const x = n(e.id);
+    if (x?.type === "Emotion") out.push(`- Mental state: ${x.label} (${x.en}). ${firstSentence(x.desc)}`);
+  }
+  const d = r.dilemmas[0] ? n(r.dilemmas[0].id) : undefined;
+  if (d?.type === "LifeDilemma") out.push(`- Situation: ${d.label}. ${firstSentence(d.desc)}`);
+  for (const c of r.concepts.slice(0, 2)) {
+    const x = n(c.id);
+    if (x?.type === "SanskritConcept") out.push(`- Idea: ${x.label} (${x.en}). ${firstSentence(x.desc)}`);
+  }
+  out.push("", "Verses:");
+  for (const v of r.verses.slice(0, 5)) {
+    const verse = ctx.versesById.get(v.id);
+    if (!verse) continue;
+    const t = (verse.translations.en?.[def] || Object.values(verse.translations.en || {})[0] || "").replace(/\s+/g, " ");
+    out.push(`[BG ${verse.ref}] ${t.length > 420 ? `${t.slice(0, 417).replace(/\s+\S*$/, "")}…` : t}`);
+  }
+  const chain = r.chains[0];
+  if (chain) out.push("", `How it unfolds (${chain.title}): ${chain.steps.map((s) => n(s)?.label || s).join(" → ")}.`);
+  return out.join("\n");
+}
+
 const PRACTICE: Record<string, string> = {
   "concept:nishkama-karma": "Before your next task, name the part you control (the effort) and consciously release the part you don't (the result). Do the work as an offering.",
   "concept:samatva": "When praise or blame, gain or loss arrives today, pause one breath and say inwardly: “this, too, comes and goes.”",
@@ -279,6 +311,21 @@ const PRACTICE: Record<string, string> = {
   "emotion:samshaya": "Cut one doubt with one small, concrete action today.",
 };
 
+/** The strongest retrieved verses as cited bullets: a quoted translation and why each was retrieved. */
+export function verseBullets(ctx: RagContext, r: Retrieval, max: number): string[] {
+  const def = String(ctx.versesDoc.meta.defaults.en);
+  const out: string[] = [];
+  for (const v of r.verses.slice(0, max)) {
+    const verse = ctx.versesById.get(v.id);
+    if (!verse) continue;
+    const t = (verse.translations.en?.[def] || "").replace(/\s+/g, " ");
+    const short = t.length > 260 ? t.slice(0, 257).replace(/\s+\S*$/, "") + "…" : t;
+    const why = bestReason(v.reasons);
+    out.push(`- **[BG ${verse.ref}]** *${verse.iast[0]?.replace(/[|]/g, "").trim()}*: “${short}”${why ? `\n  <small>${why}</small>` : ""}`);
+  }
+  return out;
+}
+
 /** Zero-key answer composed deterministically from the retrieved subgraph (works fully offline). */
 export function composeOfflineAnswer(ctx: RagContext, r: Retrieval): string {
   const n = (id: string) => ctx.graphs.nodeById.get(id);
@@ -298,16 +345,7 @@ export function composeOfflineAnswer(ctx: RagContext, r: Retrieval): string {
   }
   if (topD?.type === "LifeDilemma" && topE) lines.push(`It also maps onto **${topD.label}** [Dilemma: ${topD.label}].`);
 
-  lines.push("\n### What the Gita offers");
-  const def = String(ctx.versesDoc.meta.defaults.en);
-  for (const v of r.verses.slice(0, 4)) {
-    const verse = ctx.versesById.get(v.id);
-    if (!verse) continue;
-    const t = (verse.translations.en?.[def] || "").replace(/\s+/g, " ");
-    const short = t.length > 260 ? t.slice(0, 257).replace(/\s+\S*$/, "") + "…" : t;
-    const why = bestReason(v.reasons);
-    lines.push(`- **[BG ${verse.ref}]** *${verse.iast[0]?.replace(/[|]/g, "").trim()}*: “${short}”${why ? `\n  <small>${why}</small>` : ""}`);
-  }
+  lines.push("\n### What the Gita offers", ...verseBullets(ctx, r, 4));
 
   const chain = r.chains[0];
   if (chain) {

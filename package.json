@@ -1,6 +1,6 @@
 {
   "name": "gitaviswa",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "description": "GitaViswa (गीताविश्व) — an interactive knowledge graph, hybrid GraphRAG companion and personal mind mapper for the Bhagavad Gita.",
   "license": "MIT",
@@ -23,9 +23,11 @@
     "data:commentary": "node scripts/build-commentary-extras.mjs",
     "data:embeddings": "node scripts/build-embeddings.mjs",
     "data:layout": "node scripts/build-layout.mjs",
-    "data:verify": "node scripts/verify-graph.mjs"
+    "data:verify": "node scripts/verify-graph.mjs",
+    "data:verify-audio": "node scripts/verify-recitations.mjs"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.18.0",
     "@orama/orama": "^3.1.18",
     "@vercel/analytics": "^2.0.1",
     "@xyflow/react": "^12.12.0",

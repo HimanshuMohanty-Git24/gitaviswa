@@ -2,7 +2,7 @@
 import { CircleHelp, MessagesSquare, Monitor, Moon, Search, Settings, Sun } from "lucide-react";
 import { useGita, type ThemePref } from "@/lib/store/useGitaStore";
 import { useConnection } from "@/lib/store/settingsStore";
-import { PROVIDERS } from "@/lib/llm/providers";
+import { modelLabel, PROVIDERS } from "@/lib/llm/providers";
 import { BrandMark } from "@/components/sacred/SacredMotifs";
 import { useModKey } from "@/lib/hooks/useMedia";
 import { VIEWS } from "./views";
@@ -28,7 +28,7 @@ function ModelStatus() {
   // Plain status for readers; provider and model details stay in the tooltip and in Settings.
   const label = conn ? "AI available" : "AI not connected";
   return (
-    <button className="btn btn-ghost h-8 gap-2 px-2" onClick={() => setSettingsOpen(true, "model")} title={conn ? `${PROVIDERS[conn.provider].name} · ${conn.model}. Open settings.` : "No language model connected. Answers are composed from the graph. Open settings."} aria-label={`Settings. ${label}`}>
+    <button className="btn btn-ghost h-8 gap-2 px-2" onClick={() => setSettingsOpen(true, "model")} title={conn ? `${PROVIDERS[conn.provider].name} · ${modelLabel(conn.provider, conn.model)}. Open settings.` : "No language model connected. Answers are composed from the graph. Open settings."} aria-label={`Settings. ${label}`}>
       <span className="relative">
         <Settings size={16} />
         <span className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full ring-2 ring-[var(--bg)]" style={{ background: conn ? "var(--good)" : "var(--text-4)" }} />

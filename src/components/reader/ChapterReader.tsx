@@ -69,6 +69,7 @@ export function ChapterReader() {
   const script = useGita((s) => s.script);
   const enAuthor = useGita((s) => s.enAuthor);
   const audioVerse = useAudio((s) => s.verseId);
+  const reciting = useAudio((s) => s.together);
   const audioMode = useAudio((s) => s.mode);
   const audioChapter = useAudio((s) => s.chapter);
   const playing = useAudio((s) => s.playing);
@@ -206,7 +207,7 @@ export function ChapterReader() {
 
             <div className="mt-12 border-t border-line pt-6">
               {verses.map((v) => {
-                const active = v.id === audioVerse;
+                const active = v.id === audioVerse || reciting.includes(v.id);
                 const sel = v.id === selectedId;
                 const lines = verseLines(v, script);
                 return (

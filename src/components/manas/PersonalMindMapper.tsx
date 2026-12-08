@@ -10,7 +10,7 @@ import { retrieve } from "@/lib/graphrag/engine";
 import { offlinePerspective, suggestConnections, themeLabel } from "@/lib/graphrag/reflect";
 import { detectCrisis, CRISIS_RESOURCES } from "@/lib/graphrag/safety";
 import { streamFromApi, type StreamResult } from "@/lib/llm/browser";
-import { PROVIDERS } from "@/lib/llm/providers";
+import { modelLabel, PROVIDERS } from "@/lib/llm/providers";
 import { thoughtNodeId } from "@/lib/graph/graphStore";
 import type { ConnectionCandidate, ConnectionOrigin, DraftLink } from "@/lib/types";
 import { RichText } from "@/components/chat/RichText";
@@ -781,7 +781,9 @@ export function PersonalMindMapper() {
               </div>
               {conn && (
                 <p className="mt-2 text-[12px] leading-5 text-text-3">
-                  Explore with AI sends this text to {PROVIDERS[conn.provider].name} ({conn.model}){conn.via === "local" ? ", running on your own machine" : ""}. Your other saved thoughts are not sent.
+                  {conn.via === "device"
+                    ? `Explore with AI reads this text with ${modelLabel(conn.provider, conn.model)}, running in this browser. Nothing is sent anywhere.`
+                    : `Explore with AI sends this text to ${PROVIDERS[conn.provider].name} (${conn.model})${conn.via === "local" ? ", running on your own machine" : ""}. Your other saved thoughts are not sent.`}
                 </p>
               )}
             </div>

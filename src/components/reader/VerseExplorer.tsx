@@ -244,6 +244,7 @@ export function VerseExplorer({ verseId, onClose }: { verseId: string; onClose: 
   const select = useGita((s) => s.select);
   const focusLineage = useGita((s) => s.focusLineage);
   const audioVerse = useAudio((s) => s.verseId);
+  const reciting = useAudio((s) => s.together);
   const playing = useAudio((s) => s.playing);
   const loading = useAudio((s) => s.loading);
   const enAuthor = useGita((s) => s.enAuthor);
@@ -256,7 +257,8 @@ export function VerseExplorer({ verseId, onClose }: { verseId: string; onClose: 
   const idx = versesDoc.verses.findIndex((v) => v.id === verse.id);
   const prev = versesDoc.verses[idx - 1];
   const next = versesDoc.verses[idx + 1];
-  const isCurrent = audioVerse === verse.id;
+  // A verse recited in a recording shared with its neighbours (BG 1.4–6) is current while that recording plays.
+  const isCurrent = audioVerse === verse.id || reciting.includes(verse.id);
   const isPlaying = isCurrent && playing;
   const quick = verse.translations.en?.[String(enAuthor)] || Object.values(verse.translations.en || {})[0] || "";
   const translator = versesDoc.authors.find((a) => a.id === enAuthor)?.name;

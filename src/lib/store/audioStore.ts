@@ -27,6 +27,16 @@ const storedAfter = (): number | null => {
   }
 };
 
+// Off unless the listener turns it on: a recitation stays on its verse until they move on (issue #5).
+const AUTO_KEY = "gitaviswa:auto-advance";
+const storedAuto = (): boolean => {
+  try {
+    return localStorage.getItem(AUTO_KEY) === "1";
+  } catch {
+    return false;
+  }
+};
+
 /** Voices load asynchronously in some browsers; wait briefly for them. */
 function voicesReady(): Promise<SpeechSynthesisVoice[]> {
   const now = speechSynthesis.getVoices();
@@ -46,6 +56,8 @@ function voicesReady(): Promise<SpeechSynthesisVoice[]> {
 
 interface AudioState {
   verseId: string | null;
+  /** Verses recited in the recording now playing: [verseId], or a group such as BG 1.4–1.6 that shares one file. */
+  together: string[];
   chapter: number | null;
   mode: "verse" | "chapter";
   playing: boolean;
@@ -66,11 +78,12 @@ interface AudioState {
 
 export const useAudio = create<AudioState>(() => ({
   verseId: null,
+  together: [],
   chapter: null,
   mode: "verse",
   playing: false,
   loading: false,
-  autoAdvance: true,
+  autoAdvance: storedAuto(),
   follow: true,
   rate: 1,
   source: null,
@@ -85,12 +98,52 @@ export const useAudio = create<AudioState>(() => ({
 const set = useAudio.setState;
 const st = () => useAudio.getState();
 
+/**
+ * play() rejects with AbortError when a newer src or a pause() replaces it (Next pressed while a recording is still
+ * starting). That is not a failure: falling back to speech then would read the old verse aloud over the new one.
+ */
+const superseded = (e: unknown) => (e as DOMException | undefined)?.name === "AbortError";
+
+/** Is this verse being recited, alone or in a recording shared with its neighbours? */
+export const isReciting = (s: Pick<AudioState, "verseId" | "together">, id: string) => s.verseId === id || s.together.includes(id);
+
+/**
+ * The verses that holy-bhagavad-gita.org recites in one recording with `id` (it has 001_004-006.mp3, not
+ * 001_005.mp3). They are neighbours that share an audio URL, so the data alone says which they are.
+ */
+export function recitationGroup(id: string): string[] {
+  const verses = useGita.getState().versesDoc?.verses;
+  const i = verses?.findIndex((v) => v.id === id) ?? -1;
+  if (!verses || i < 0) return [id];
+  const url = verses[i].audio.verse[0];
+  let a = i;
+  let b = i;
+  while (a > 0 && verses[a - 1].audio.verse[0] === url) a--;
+  while (b + 1 < verses.length && verses[b + 1].audio.verse[0] === url) b++;
+  return verses.slice(a, b + 1).map((v) => v.id);
+}
+
+/** "BG 1.4–6" for a shared recording, "BG 2.47" for a single verse. */
+export function recitationLabel(ids: string[]): string {
+  const first = ids[0]?.slice(3) ?? "";
+  return ids.length > 1 ? `BG ${first}–${ids[ids.length - 1].split(".")[1]}` : `BG ${first}`;
+}
+
 /** Choose (or clear) the commentary read aloud after each verse. Remembered on this device. */
 export function setCommentaryAfter(authorId: number | null) {
   set({ commentaryAfter: authorId });
   try {
     if (authorId) localStorage.setItem(AFTER_KEY, String(authorId));
     else localStorage.removeItem(AFTER_KEY);
+  } catch {}
+}
+
+/** Play the next verse or chapter when one ends. Remembered on this device. */
+export function setAutoAdvance(on: boolean) {
+  set({ autoAdvance: on });
+  try {
+    if (on) localStorage.setItem(AUTO_KEY, "1");
+    else localStorage.removeItem(AUTO_KEY);
   } catch {}
 }
 
@@ -156,7 +209,8 @@ class AudioEngine {
     this.el?.pause();
     this.stopSpeech();
     const my = this.gen;
-    set({ verseId, chapter: v?.chapter ?? null, mode: "verse", loading: true, playing: false, error: undefined, source: "commentary", sourceLabel: "", approx: false, currentTime: 0, duration: 0 });
+    // After a shared recording, keep the group so the commentary on each of its verses is read before moving on.
+    set({ verseId, together: thenNext && st().together.includes(verseId) ? st().together : [verseId], chapter: v?.chapter ?? null, mode: "verse", loading: true, playing: false, error: undefined, source: "commentary", sourceLabel: "", approx: false, currentTime: 0, duration: 0 });
     const doc = await loadCommentary(verseId);
     if (my !== this.gen) return;
     const e = doc?.commentaries.find((c) => c.authorId === authorId);
@@ -208,9 +262,12 @@ class AudioEngine {
     speechSynthesis.speak(u);
   }
 
-  /** After a commentary read between verses: go on, unless continuing is switched off. */
+  /** After a commentary read between verses: the next verse of a shared recording, else go on unless continuing is off. */
   private afterCommentary() {
-    if (st().autoAdvance) this.next();
+    const s = st();
+    const i = s.verseId ? s.together.indexOf(s.verseId) : -1;
+    if (s.commentaryAfter && i >= 0 && i < s.together.length - 1) return void this.readCommentary(s.together[i + 1], s.commentaryAfter, { thenNext: true });
+    if (s.autoAdvance) this.next();
     else set({ playing: false });
   }
 
@@ -220,12 +277,13 @@ class AudioEngine {
     if (!v) return;
     this.stopSpeech();
     const ch = g.versesDoc?.chapters.find((c) => c.number === v.chapter);
-    set({ verseId: id, chapter: v.chapter, mode: "verse", loading: true, error: undefined, source: "recitation", sourceLabel: "holy-bhagavad-gita.org", approx: false, currentTime: 0, duration: 0 });
+    const together = recitationGroup(id);
+    set({ verseId: id, together, chapter: v.chapter, mode: "verse", loading: true, error: undefined, source: "recitation", sourceLabel: "holy-bhagavad-gita.org", approx: false, currentTime: 0, duration: 0 });
     const el = this.ensure();
     el.src = v.audio.verse[0];
     el.playbackRate = st().rate;
-    el.play().catch(() => this.speak(id));
-    this.meta(`BG ${v.ref}`, ch ? `Chapter ${ch.number} · ${ch.title}` : "");
+    el.play().catch((e) => !superseded(e) && this.speak(id));
+    this.meta(recitationLabel(together), ch ? `Chapter ${ch.number} · ${ch.title}` : "");
     this.follow(id);
   }
 
@@ -240,11 +298,11 @@ class AudioEngine {
       return this.playVerse(`BG_${n}.1`);
     }
     this.chapterSourceIdx = sourceIdx;
-    set({ chapter: n, mode: "chapter", loading: true, error: undefined, source: "chapter", sourceLabel: src.source, approx: true, verseId: `BG_${n}.1`, currentTime: 0, duration: src.duration || 0 });
+    set({ chapter: n, mode: "chapter", loading: true, error: undefined, source: "chapter", sourceLabel: src.source, approx: true, verseId: `BG_${n}.1`, together: [], currentTime: 0, duration: src.duration || 0 });
     const el = this.ensure();
     el.src = src.url;
     el.playbackRate = st().rate;
-    el.play().catch(() => this.onError());
+    el.play().catch((e) => !superseded(e) && this.onError());
     this.meta(`Chapter ${n} · ${ch.title}`, src.title);
     this.follow(`BG_${n}.1`);
   }
@@ -274,7 +332,7 @@ class AudioEngine {
     };
     this.speaking = true;
     speechSynthesis.speak(u);
-    set({ verseId: id, chapter: v.chapter, playing: true, loading: false, source: "speech", sourceLabel: voice ? `speech · ${voice.name}` : "speech synthesis", mode: "verse", error: undefined });
+    set({ verseId: id, together: [id], chapter: v.chapter, playing: true, loading: false, source: "speech", sourceLabel: voice ? `speech · ${voice.name}` : "speech synthesis", mode: "verse", error: undefined });
     this.follow(id);
   }
 
@@ -305,7 +363,7 @@ class AudioEngine {
       const sel = useGita.getState().selectedId;
       return this.playVerse(sel?.startsWith("BG_") ? sel : "BG_1.1");
     }
-    if (this.el.paused) this.el.play().catch(() => this.onError());
+    if (this.el.paused) this.el.play().catch((e) => !superseded(e) && this.onError());
     else this.el.pause();
   }
 
@@ -322,15 +380,19 @@ class AudioEngine {
       this.el.removeAttribute("src");
       this.el.load();
     }
-    set({ verseId: null, chapter: null, currentTime: 0, duration: 0, error: undefined, loading: false, source: null, sourceLabel: "" });
+    set({ verseId: null, together: [], chapter: null, currentTime: 0, duration: 0, error: undefined, loading: false, source: null, sourceLabel: "" });
   }
 
-  private neighbour(delta: number): string | null {
+  /** The recording after (1) or before (-1) the current one, stepping over verses that share a recording. */
+  private neighbour(delta: 1 | -1): string | null {
     const s = st();
     const verses = useGita.getState().versesDoc?.verses;
     if (!verses || !s.verseId) return null;
-    const i = verses.findIndex((v) => v.id === s.verseId);
-    return verses[i + delta]?.id ?? null;
+    const group = s.together.includes(s.verseId) ? s.together : [s.verseId];
+    const edge = verses.findIndex((v) => v.id === (delta > 0 ? group[group.length - 1] : group[0]));
+    const id = verses[edge + delta]?.id;
+    if (!id) return null;
+    return delta > 0 ? id : recitationGroup(id)[0];
   }
 
   next() {
@@ -367,7 +429,8 @@ class AudioEngine {
   private onEnded() {
     const s = st();
     // Commentary after each verse: read it, then afterCommentary() continues.
-    if (s.mode === "verse" && s.commentaryAfter && s.verseId && s.source !== "commentary") return void this.readCommentary(s.verseId, s.commentaryAfter, { thenNext: true });
+    // A shared recording (BG 1.4–6) starts its commentaries from its first verse, whichever verse was chosen.
+    if (s.mode === "verse" && s.commentaryAfter && s.verseId && s.source !== "commentary") return void this.readCommentary(s.together.includes(s.verseId) ? s.together[0] : s.verseId, s.commentaryAfter, { thenNext: true });
     if (!s.autoAdvance) return set({ playing: false });
     this.next();
   }

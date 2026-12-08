@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type ReactNode, type RefObject } from "rea
 import { AnimatePresence, motion, useReducedMotion, useScroll, useTransform } from "framer-motion";
 import { ArrowRight, BookOpen, Library, MessagesSquare, NotebookPen, Pause, Play, Search, Settings, ShieldCheck, Sparkles, Waypoints, CircleHelp } from "lucide-react";
 import { useGita } from "@/lib/store/useGitaStore";
-import { audio, useAudio } from "@/lib/store/audioStore";
+import { audio, isReciting, useAudio } from "@/lib/store/audioStore";
 import { useDraft } from "@/lib/store/draftStore";
 import { getReadingPosition, type ReadingPosition } from "@/lib/store/readingPosition";
 import { askPartha } from "@/components/chat/GraphRagChatbot";
@@ -169,8 +169,8 @@ function VerseSpotlight() {
   const [i, setI] = useState(0);
   const v = SPOTLIGHT[i];
   const ready = useGita((s) => s.status === "ready");
-  const playing = useAudio((s) => s.verseId === v.id && s.playing);
-  const loading = useAudio((s) => s.verseId === v.id && s.loading);
+  const playing = useAudio((s) => isReciting(s, v.id) && s.playing);
+  const loading = useAudio((s) => isReciting(s, v.id) && s.loading);
   return (
     <section aria-labelledby="verse-title" className={`relative isolate overflow-hidden py-20 md:py-28 ${PAD}`}>
       <div aria-hidden className="absolute inset-0 -z-10 bg-[radial-gradient(ellipse_60%_55%_at_50%_42%,var(--accent-soft),transparent_70%)]" />
