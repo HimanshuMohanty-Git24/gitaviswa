@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { AudioLines, LoaderCircle, Pause, Play, RotateCcw, SkipBack, SkipForward, SlidersHorizontal, X } from "lucide-react";
-import { audio, setAutoAdvance, setCommentaryAfter, useAudio } from "@/lib/store/audioStore";
+import { audio, recitationLabel, setAutoAdvance, setCommentaryAfter, useAudio } from "@/lib/store/audioStore";
 import { useGita } from "@/lib/store/useGitaStore";
 import { LANG_NAME, SPOKEN_COMMENTARIES, spokenLabel } from "@/lib/commentary/traditions";
 
@@ -43,7 +43,7 @@ export function AudioDock() {
     return () => window.removeEventListener("mousedown", close);
   }, [menu]);
 
-  const title = reading && v ? `${reading.name} on BG ${v.ref}` : a.mode === "chapter" && ch ? `Chapter ${ch.number} · ${ch.title}` : v ? `BG ${v.ref}` : "Recitation";
+  const title = reading && v ? `${reading.name} on BG ${v.ref}` : a.mode === "chapter" && ch ? `Chapter ${ch.number} · ${ch.title}` : v ? (a.source === "recitation" && a.together.length > 1 ? `${recitationLabel(a.together)}, recited together` : `BG ${v.ref}`) : "Recitation";
   const sub = a.error ? a.error : reading ? `Commentary in ${LANG_NAME[reading.lang]}, read by this device` : a.source === "commentary" && a.loading ? "Preparing the commentary" : a.mode === "chapter" && v ? `Now at BG ${v.ref}${a.approx ? " (approximate)" : ""}` : v ? v.sanskrit[0] : "";
   const devaSub = !a.error && !reading && a.source !== "commentary" && a.mode !== "chapter";
 

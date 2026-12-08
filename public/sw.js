@@ -1,7 +1,8 @@
 // GitaViswa service worker — makes the graph, verses, commentaries and app shell available offline.
 // Cache-first for immutable build assets and the knowledge-graph data; network-first for pages and APIs.
-// Bump VERSION when files under /images/ are replaced in place (they are cache-first and not content-hashed).
-const VERSION = "gitaviswa-v2";
+// Bump VERSION when files under /images/ or /data/ are replaced in place (they are cache-first and not content-hashed).
+// v3: corrected recitation URLs in gita-verses.json (issue #1).
+const VERSION = "gitaviswa-v3";
 const SHELL = ["/", "/data/gita-verses.json", "/data/gita-graph.json", "/favicon.svg"];
 
 self.addEventListener("install", (e) => {

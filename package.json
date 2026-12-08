@@ -23,7 +23,8 @@
     "data:commentary": "node scripts/build-commentary-extras.mjs",
     "data:embeddings": "node scripts/build-embeddings.mjs",
     "data:layout": "node scripts/build-layout.mjs",
-    "data:verify": "node scripts/verify-graph.mjs"
+    "data:verify": "node scripts/verify-graph.mjs",
+    "data:verify-audio": "node scripts/verify-recitations.mjs"
   },
   "dependencies": {
     "@orama/orama": "^3.1.18",
